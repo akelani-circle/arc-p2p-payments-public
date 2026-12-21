@@ -36,6 +36,7 @@ import {
     toWebAuthnCredential,
     encodeTransfer,
 } from '@circle-fin/modular-wallets-core';
+import { createSupabaseBrowserClient } from '@/lib/supabase/browser-client';
 
 export const arcTestnet = defineChain({
     id: 5042002,
@@ -129,9 +130,28 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
     const [error, setError] = useState<string | null>(null);
     const [credential, setCredential] = useState<P256Credential | null>(null);
     const [balance, setBalance] = useState<TokenBalance>(initialBalance);
+    // undefined until Supabase reports the session, null when signed out.
+    const [authUserId, setAuthUserId] = useState<string | null | undefined>(undefined);
+
+    // This provider lives in the root layout, so it outlives sign-in and sign-out. Follow the
+    // signed-in user, or the wallet stays whatever was loaded on the first page of the tab.
+    useEffect(() => {
+        const { data: { subscription } } = createSupabaseBrowserClient().auth.onAuthStateChange(
+            (_event, session) => setAuthUserId(session?.user.id ?? null)
+        );
+        return () => subscription.unsubscribe();
+    }, []);
 
     useEffect(() => {
-        if (typeof window === 'undefined') return;
+        if (typeof window === 'undefined' || authUserId === undefined) return;
+
+        // Drop the previous user's wallet, and ignore any of its loads still in flight.
+        let cancelled = false;
+        setAccount(emptyAccount);
+        setIsConnected(false);
+        setIsInitialized(false);
+        setCredential(null);
+        setBalance(initialBalance);
 
         const clientKey = process.env.NEXT_PUBLIC_CIRCLE_CLIENT_KEY as string;
         const clientUrl = process.env.NEXT_PUBLIC_CIRCLE_CLIENT_URL as string;
@@ -160,6 +180,8 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
 
                 const data = await response.json();
+
+                if (cancelled) return null;
 
                 if (data?.credential?.length > 0 && data.credential[0].passkey_credential) {
                     const parsedCredential = JSON.parse(data.credential[0].passkey_credential) as P256Credential;
@@ -248,12 +270,14 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 setError(null);
 
                 const accountData = await initializeChain(credentialData);
+                if (cancelled) return;
 
                 setAccount(accountData);
                 setIsConnected(!!accountData.address);
 
                 if (accountData.address) {
                     setTimeout(async () => {
+                        if (cancelled) return;
                         try {
                             await fetchBalances(accountData);
                         } catch (error) {
@@ -265,7 +289,7 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 console.error('Error initializing Web3:', error);
                 setError(error instanceof Error ? error.message : 'Failed to initialize Web3');
             } finally {
-                setIsInitialized(true);
+                if (!cancelled) setIsInitialized(true);
             }
         };
 
@@ -306,7 +330,7 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
             }
 
-            setBalance(newBalance);
+            if (!cancelled) setBalance(newBalance);
         };
 
         const registerPasskey = async (username: string) => {
@@ -398,10 +422,11 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
 
                 if (credentialData) {
                     await initializeWeb3(credentialData);
-                } else {
+                } else if (!cancelled) {
                     setIsInitialized(true);
                 }
             } catch (error) {
+                if (cancelled) return;
                 console.error('Error during initialization:', error);
                 setError(error instanceof Error ? error.message : 'Failed to initialize');
                 setIsInitialized(true);
@@ -409,7 +434,11 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
         };
 
         initializeFromDatabase();
-    }, []);
+
+        return () => {
+            cancelled = true;
+        };
+    }, [authUserId]);
 
     const [contextMethods, setContextMethods] = useState<{
         registerPasskey: (username: string) => Promise<unknown>;
