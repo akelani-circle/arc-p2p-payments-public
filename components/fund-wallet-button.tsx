@@ -24,7 +24,7 @@ import {
   createOnrampKit,
   fetchOnrampSession,
   type OnrampEventEnvelope,
-} from "@crcl-main/onramp-kit";
+} from "@circle-fin/onramp-kit";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { OnrampSheet } from "@/components/onramp-sheet";
@@ -80,7 +80,7 @@ export function FundWalletButton() {
         url: SESSION_URL,
         body: {
           // Opaque host identifier; the wallet address is the stable per-user key here.
-          userId: destinationAddress,
+          appUserId: destinationAddress,
           destinationAddress,
           destinationChain: ONRAMP_CHAIN,
           assets: ONRAMP_ASSETS,

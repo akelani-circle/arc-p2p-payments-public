@@ -21,7 +21,6 @@ Modern peer-to-peer payment system. This sample application uses Next.js, Supaba
 ## Prerequisites
 
 - **Node.js v22+** — Install via [nvm](https://github.com/nvm-sh/nvm)
-- **Registry token** — `@crcl-main/onramp-kit` comes from Circle's private registry (see `.npmrc`). Export the token variable named there before `npm install`, or it fails with `E401`
 - **Docker Desktop** — Runs Supabase locally. [Install Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - Circle **[API key](https://console.circle.com/signin)** and **[Entity Secret](https://developers.circle.com/wallets/dev-controlled/register-entity-secret)**
 
@@ -66,7 +65,7 @@ Modern peer-to-peer payment system. This sample application uses Next.js, Supaba
 - Uses [Circle Modular Wallets](https://developers.circle.com/wallets/modular) for managing transactions with Passkey security
 - Uses [Arc Network](https://arc.network/) for fast and low-cost transactions
 - Payments are sent as user operations through a bundler, with gas sponsored by a paymaster
-- **Fund Wallet** uses `@crcl-main/onramp-kit`: the server creates a session for the signed-in user's own wallet and the browser opens Circle's onramp widget with it
+- **Fund Wallet** uses `@circle-fin/onramp-kit`: the server creates a session for the signed-in user's own wallet and the browser opens Circle's onramp widget with it
 - Real-time UI updates powered by Supabase Realtime subscriptions
 - Styled with [Tailwind CSS](https://tailwindcss.com) and components from [shadcn/ui](https://ui.shadcn.com/)
 
@@ -120,7 +119,7 @@ On first visit, you can also sign up with any email and password, then set up yo
 
 ## Testing
 
-- `npm test` runs the unit tests in `tests/unit`. They mock Supabase, Circle and the onramp kit, so they need no credentials, Docker or registry token.
+- `npm test` runs the unit tests in `tests/unit`. They mock Supabase, Circle and the onramp kit, so they need no credentials or Docker.
 - `npm run test:integration` runs `tests/integration` against the local Supabase stack (row-level security, with real users and sessions).
 
 ## Security & Usage Model
