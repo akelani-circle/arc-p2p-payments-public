@@ -21,7 +21,6 @@ import { WalletInformationDialog } from "@/components/wallet-information-dialog"
 import { WalletBalance } from "@/components/wallet-balance";
 import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
-import { signOutAction } from "@/app/actions";
 
 interface Props {
   walletModels: Array<{  
@@ -34,7 +33,7 @@ interface Props {
 export default async function BalanceTab({ walletModels }: Props) {
   return (
     <>
-      <form className="flex items-center justify-between w-full pb-4" action={signOutAction}>
+      <form className="flex items-center justify-between w-full pb-4" action="/api/auth/sign-out" method="post">
         <p className="text-2xl font-semibold">Arc Pay</p>
         <Button variant="ghost" size="icon">
           <LogOut />

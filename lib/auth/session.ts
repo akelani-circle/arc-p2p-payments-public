@@ -38,6 +38,23 @@ export const unauthorized = () =>
 export const forbidden = (message = "You are not allowed to do this") =>
   NextResponse.json({ error: message }, { status: 403 });
 
+/**
+ * Stops other websites from posting to a route on a visitor's behalf. Browsers set
+ * Sec-Fetch-Site themselves, so a page cannot forge it. Returns a 403 response to
+ * return early with, or null when the request is allowed.
+ */
+export function rejectCrossSite(req: Request): NextResponse | null {
+  const site = req.headers.get("sec-fetch-site");
+  return site === "cross-site" || site === "same-site" ? forbidden() : null;
+}
+
+/** Tells `ApiForm` to open `path`, whose `FormMessage` then shows `message`. */
+export const redirectWithMessage = (
+  type: "error" | "success",
+  path: string,
+  message: string
+) => NextResponse.json({ redirectTo: `${path}?${type}=${encodeURIComponent(message)}` });
+
 export interface OwnWallet {
   id: string;
   profile_id: string;

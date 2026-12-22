@@ -20,7 +20,6 @@
 
 import { Button } from "@/components/ui/button";
 import { LogOut, RotateCw } from "lucide-react";
-import { signOutAction } from "@/app/actions";
 import VirtualKeyboard from "@/components/virtual-keyboard";
 import { useState } from "react";
 import { calculateFontSize } from "@/lib/utils/calculate-font-size";
@@ -107,7 +106,8 @@ export default function WalletTab() {
       />
       <form
         className="flex items-center justify-between w-full pb-4"
-        action={signOutAction}
+        action="/api/auth/sign-out"
+        method="post"
       >
         <Button className="ml-auto" variant="ghost" size="icon">
           <LogOut />
