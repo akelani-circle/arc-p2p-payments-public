@@ -17,10 +17,15 @@
  */
 
 import { createBrowserClient } from "@supabase/ssr";
+import { browserSupabase } from "@/lib/supabase/browser-url";
 
 export function createSupabaseBrowserClient() {
-  return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
-  );
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  // Client components also create a client while rendering on the server, where there is no page.
+  const { url, ...options } =
+    typeof window === "undefined"
+      ? { url: supabaseUrl }
+      : browserSupabase(supabaseUrl, window.location);
+
+  return createBrowserClient(url, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, options);
 }
