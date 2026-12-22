@@ -20,9 +20,10 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Wallet } from "@/types/database.types";
-import { useEffect, useMemo, useState, type FunctionComponent } from "react";
+import { useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { CHANNEL_CONFIG, subscribeOrPoll } from "@/lib/supabase/subscribe-or-poll";
 import { Badge } from "@/components/ui/badge";
 import { arcTestnet } from "@/components/web3-provider";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,6 +59,21 @@ interface Props {
   profile: {
     id: string;
   } | null;
+}
+
+/** The wallet's stored transactions, newest first, or null if they could not be read. */
+async function fetchTransactions(
+  supabase: SupabaseClient,
+  walletId: string
+): Promise<Transaction[] | null> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("*")
+    .eq("wallet_id", walletId)
+    .order("created_at", { ascending: false });
+
+  if (error) console.error("Error fetching transactions:", error);
+  return data;
 }
 
 async function syncTransactions(
@@ -112,18 +128,7 @@ async function syncTransactions(
       }
     }
 
-    const { data: allTransactions, error: fetchError } = await supabase
-      .from("transactions")
-      .select("*")
-      .eq("wallet_id", walletId)
-      .order("created_at", { ascending: false });
-
-    if (fetchError) {
-      console.error("Error fetching transactions:", fetchError);
-      return [];
-    }
-
-    return allTransactions || [];
+    return (await fetchTransactions(supabase, walletId)) ?? [];
   } catch (error) {
     console.error("Error in syncTransactions:", error);
     return [];
@@ -139,6 +144,8 @@ export const Transactions: FunctionComponent<Props> = (props) => {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // Counts syncs as they start, and holds how many are still running.
+  const syncsRef = useRef({ started: 0, running: 0 });
 
   const formattedData = useMemo(
     () =>
@@ -206,6 +213,8 @@ export const Transactions: FunctionComponent<Props> = (props) => {
   };
 
   const updateTransactions = async () => {
+    syncsRef.current.started++;
+    syncsRef.current.running++;
     try {
       setLoading(true);
       setRefreshing(true);
@@ -228,18 +237,34 @@ export const Transactions: FunctionComponent<Props> = (props) => {
       console.error("Failed to fetch transactions:", error);
       setError(error instanceof Error ? error.message : "Unknown error occurred");
     } finally {
+      syncsRef.current.running--;
       setLoading(false);
       setRefreshing(false);
     }
   };
 
+  // Shows the stored rows as they are now, without the sync with Circle or its loading
+  // state. A sync reads them too, so it wins over a reload that overlaps it.
+  const reloadTransactions = async (walletId: string, isCurrent: () => boolean) => {
+    const { started, running } = syncsRef.current;
+    if (running > 0) return false;
+
+    const transactions = await fetchTransactions(supabase, walletId);
+    if (!transactions || !isCurrent() || syncsRef.current.started !== started) return false;
+
+    setData(transactions);
+    return true;
+  };
+
   useEffect(() => {
-    if (!props.wallet?.id || !props.profile?.id) {
+    const walletId = props.wallet?.id;
+    if (!walletId || !props.profile?.id) {
       return;
     }
 
+    let current = true;
     const transactionSubscription = supabase
-      .channel("transactions")
+      .channel("transactions", CHANNEL_CONFIG)
       .on(
         "postgres_changes",
         {
@@ -249,12 +274,16 @@ export const Transactions: FunctionComponent<Props> = (props) => {
           filter: `profile_id=eq.${props.profile?.id}`,
         },
         () => updateTransactions()
-      )
-      .subscribe();
+      );
+    const stopReloads = subscribeOrPoll(transactionSubscription, () =>
+      reloadTransactions(walletId, () => current)
+    );
 
     updateTransactions();
 
     return () => {
+      current = false;
+      stopReloads();
       supabase.removeChannel(transactionSubscription);
     };
   }, [props.wallet?.id, props.profile?.id, props.wallet?.circle_wallet_id]);
