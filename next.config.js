@@ -17,6 +17,9 @@
  */
 
 /** @type {import('next').NextConfig} */
-const nextConfig = {};
+const nextConfig = {
+  // Lets the Arc Studio preview use the dev server. Dev only: no effect on `next start`.
+  allowedDevOrigins: ["*.preview.studio.arc.io"],
+};
 
 module.exports = nextConfig;
