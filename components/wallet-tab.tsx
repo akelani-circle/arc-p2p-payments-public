@@ -69,20 +69,15 @@ export default function WalletTab() {
 
     try {
       const txHash = await sendUSDC(recipient, amount);
-      if (txHash) {
-        toast.success("Transaction sent!", {
-          description: `Transaction hash: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`,
-        });
+      toast.success("Transaction sent!", {
+        description: `Transaction hash: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`,
+      });
 
-        setRecipient("");
-        setAmount("0");
-        setTransactionSent(true);
-        setTransactionHash(txHash);
-      } else {
-        throw new Error("Transaction failed - no hash returned");
-      }
+      setRecipient("");
+      setAmount("0");
+      setTransactionSent(true);
+      setTransactionHash(txHash);
     } catch (error) {
-      console.error(error);
       toast.error("Transaction failed", {
         description:
           error instanceof Error ? error.message : "Something went wrong",

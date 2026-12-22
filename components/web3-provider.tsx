@@ -37,6 +37,7 @@ import {
     encodeTransfer,
 } from '@circle-fin/modular-wallets-core';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser-client';
+import { getSendErrorMessage } from '@/lib/wallets/send-error';
 
 export const arcTestnet = defineChain({
     id: 5042002,
@@ -86,7 +87,8 @@ interface Web3ContextType {
     registerPasskey: (username: string) => Promise<unknown>;
     loginWithPasskey: () => Promise<unknown>;
     sendTransaction: (to: string, value: string) => Promise<string | null>;
-    sendUSDC: (to: string, amount: string) => Promise<string | null>;
+    /** Resolves with the transaction hash; rejects with a short, user-facing reason. */
+    sendUSDC: (to: string, amount: string) => Promise<string>;
     getUSDCBalance: () => Promise<string | null>;
     balance: TokenBalance;
     refreshBalances: () => Promise<void>;
@@ -112,7 +114,9 @@ const Web3Context = createContext<Web3ContextType>({
     registerPasskey: async () => { },
     loginWithPasskey: async () => { },
     sendTransaction: async () => null,
-    sendUSDC: async () => null,
+    sendUSDC: async () => {
+        throw new Error('Not initialized yet');
+    },
     getUSDCBalance: async () => null,
     balance: initialBalance,
     refreshBalances: async () => { },
@@ -499,10 +503,10 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     };
 
-    const sendUSDC = async (to: string, amount: string): Promise<string | null> => {
+    const sendUSDC = async (to: string, amount: string): Promise<string> => {
         if (!account.bundlerClient || !account.smartAccount) {
             setError('Account not initialized');
-            return null;
+            throw new Error('Account not initialized');
         }
 
         try {
@@ -530,8 +534,9 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
             return receipt.transactionHash;
         } catch (error) {
             console.error('Error sending USDC:', error);
-            setError(error instanceof Error ? error.message : 'Failed to send USDC');
-            return null;
+            const message = getSendErrorMessage(error, 'Failed to send USDC');
+            setError(message);
+            throw new Error(message, { cause: error });
         }
     };
 
