@@ -27,26 +27,12 @@ import { Badge } from "@/components/ui/badge";
 import { arcTestnet } from "@/components/web3-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
+import { toTransactionRecords, type WalletTransfer } from "@/lib/wallets/transaction-records";
 
 const ARC_CHAIN_ID = arcTestnet.id;
 
-interface SimpleTransaction {
-  hash: string;
-  from: string;
-  to: string;
-  toAddress?: string;
-  fromAddress?: string;
-  amount: string;
-  timestamp: string;
-  networkId: number;
-  networkName: string;
-  state: string;
-  transactionType: string;
-  id: string;
-}
-
 interface TransfersResponse {
-  transactions: SimpleTransaction[];
+  transactions: WalletTransfer[];
   pagination: {
     hasMore: boolean;
     pageAfter?: string;
@@ -96,7 +82,7 @@ async function syncTransactions(
       }
     );
 
-    let arcTransactions: SimpleTransaction[] = [];
+    let arcTransactions: WalletTransfer[] = [];
 
     if (arcResponse.ok) {
       const data: TransfersResponse = await arcResponse.json();
@@ -105,57 +91,24 @@ async function syncTransactions(
       console.error("Arc API response error:", await arcResponse.json());
     }
 
-    // Deduplicate by hash (Circle may return multiple transfer records per on-chain tx)
-    if (arcTransactions.length > 0) {
-      const seenHashes = new Set<string>();
-      const records = arcTransactions
-        .filter((tx) => {
-          if (seenHashes.has(tx.hash)) return false;
-          seenHashes.add(tx.hash);
-          return true;
-        })
-        .map((tx) => {
-          const toAddress = tx.to || tx.toAddress || "";
-          const fromAddress = tx.from || tx.fromAddress || "";
-          const isReceived = toAddress && circleWalletId
-            ? toAddress.toLowerCase() === circleWalletId.toLowerCase()
-            : false;
+    const records = toTransactionRecords(arcTransactions, {
+      walletId,
+      profileId,
+      networkId: ARC_CHAIN_ID,
+      networkName: "Arc Testnet",
+    });
 
-          return {
-            wallet_id: walletId,
-            profile_id: profileId,
-            circle_transaction_id: tx.hash,
-            transaction_type: isReceived ? "USDC_TRANSFER_IN" : "USDC_TRANSFER_OUT",
-            amount: parseFloat(tx.amount) || 0,
-            currency: "USDC",
-            status: tx.state || "COMPLETE",
-            created_at: tx.timestamp,
-            network_id: ARC_CHAIN_ID,
-            network_name: "Arc Testnet",
-            circle_contract_address: isReceived ? fromAddress : toAddress,
-          };
-        });
-
-      const { data: existing } = await supabase
+    // One row per wallet and transaction (a unique constraint), so syncs that overlap,
+    // e.g. from two tabs or a re-run effect, skip rows another sync already stored.
+    if (records.length > 0) {
+      const { error: insertError } = await supabase
         .from("transactions")
-        .select("circle_transaction_id")
-        .eq("wallet_id", walletId);
-
-      const existingIds = new Set(
-        existing?.map((t: { circle_transaction_id: string }) => t.circle_transaction_id) || []
-      );
-
-      const newRecords = records.filter(
-        (r) => !existingIds.has(r.circle_transaction_id)
-      );
-
-      if (newRecords.length > 0) {
-        const { error: insertError } = await supabase
-          .from("transactions")
-          .insert(newRecords);
-        if (insertError) {
-          console.error("Error inserting transactions:", insertError);
-        }
+        .upsert(records, {
+          onConflict: "wallet_id,circle_transaction_id",
+          ignoreDuplicates: true,
+        });
+      if (insertError) {
+        console.error("Error inserting transactions:", insertError);
       }
     }
 

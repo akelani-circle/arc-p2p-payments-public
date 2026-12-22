@@ -110,18 +110,21 @@ describe("POST /api/wallet/transactions", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("lists the caller's own transfers, marking direction", async () => {
+  it("lists the caller's own transfers, marking direction and both parties", async () => {
     signedInAs(user, ALICE);
+    // Circle's transfer records carry the parties as `from` and `to`.
+    const circleTransfer = (id: string, from: string, to: string, transferType: string) => ({
+      id, txHash: "0x" + id, from, to, amount: "5", createDate: "2026-09-18", state: "COMPLETE",
+      tokenId: "x", transferType, userOpHash: "0x", updateDate: "2026-09-18",
+    });
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
       json: async () => ({
         data: {
           transfers: [
-            {
-              id: "t1", txHash: "0xabc", fromAddress: ALICE.wallet_address, toAddress: BOB.wallet_address,
-              amount: "5", createDate: "2026-09-18", state: "COMPLETE", tokenId: "x",
-              transferType: "OUTBOUND", userOpHash: "0x", updateDate: "2026-09-18",
-            },
+            circleTransfer("t1", ALICE.wallet_address, BOB.wallet_address, "OUTBOUND_TRANSFER"),
+            // Case differs from the wallet row: still Alice's.
+            circleTransfer("t2", BOB.wallet_address, ALICE.wallet_address.toUpperCase().replace("0X", "0x"), "INBOUND_TRANSFER"),
           ],
           hasMore: false,
         },
@@ -131,7 +134,11 @@ describe("POST /api/wallet/transactions", () => {
     const res = await ask(ALICE.wallet_address);
 
     expect(res.status).toBe(200);
-    expect((await res.json()).transactions[0]).toMatchObject({ id: "t1", transactionType: "sent" });
+    const { transactions: listed } = await res.json();
+    expect(listed[0]).toMatchObject({
+      id: "t1", transactionType: "sent", from: ALICE.wallet_address, to: BOB.wallet_address,
+    });
+    expect(listed[1]).toMatchObject({ id: "t2", transactionType: "received", from: BOB.wallet_address });
     expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain(`walletAddresses=${ALICE.wallet_address}`);
   });
 });
