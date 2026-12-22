@@ -48,6 +48,10 @@ export function rejectCrossSite(req: Request): NextResponse | null {
   return site === "cross-site" || site === "same-site" ? forbidden() : null;
 }
 
+/** Redirects with a relative path, so it stays on the public host when a proxy rewrites the Host header. */
+export const redirectTo = (path: string) =>
+  new NextResponse(null, { status: 303, headers: { Location: path } });
+
 /** Tells `ApiForm` to open `path`, whose `FormMessage` then shows `message`. */
 export const redirectWithMessage = (
   type: "error" | "success",

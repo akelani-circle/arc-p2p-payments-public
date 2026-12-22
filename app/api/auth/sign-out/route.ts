@@ -16,8 +16,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { type NextRequest, NextResponse } from "next/server";
-import { rejectCrossSite } from "@/lib/auth/session";
+import type { NextRequest } from "next/server";
+import { redirectTo, rejectCrossSite } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 
 export async function POST(req: NextRequest) {
@@ -27,6 +27,5 @@ export async function POST(req: NextRequest) {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();
 
-  // Relative, so it stays on the public host when a proxy rewrites the Host header.
-  return new NextResponse(null, { status: 303, headers: { Location: "/sign-in" } });
+  return redirectTo("/sign-in");
 }
