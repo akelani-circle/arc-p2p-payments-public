@@ -135,6 +135,32 @@ async function updateWalletBalance(
   }
 }
 
+interface ExistingTransaction {
+  id: string;
+  amount: number | string;
+  status: string;
+  circle_contract_address: string | null;
+}
+
+/** Brings a stored transaction up to date with a notification about it. */
+async function applyNotification(
+  supabase: SupabaseClient,
+  existing: ExistingTransaction,
+  state: string | undefined,
+  parsedAmount: number,
+  counterpartyAddress?: string
+): Promise<void> {
+  const updates: Record<string, unknown> = {};
+  if (existing.status !== state) updates.status = state;
+  if (parsedAmount > 0 && Number(existing.amount) === 0) updates.amount = parsedAmount;
+  if (counterpartyAddress && existing.circle_contract_address !== counterpartyAddress) {
+    updates.circle_contract_address = counterpartyAddress;
+  }
+  if (Object.keys(updates).length > 0) {
+    await supabase.from("transactions").update(updates).eq("id", existing.id);
+  }
+}
+
 async function processTransaction(
   wallet: Wallet,
   transactionType: TransactionType,
@@ -166,29 +192,38 @@ async function processTransaction(
     description: `${transactionType === "USDC_TRANSFER_IN" ? "Received" : "Sent"} USDC via ${ARC_NETWORK_NAME}`,
   };
 
-  const { data: existing } = await supabase
-    .from("transactions")
-    .select("id, amount, status, circle_contract_address")
-    .eq("circle_transaction_id", txHash)
-    .eq("wallet_id", wallet.id)
-    .single();
+  const findExisting = async () =>
+    (
+      await supabase
+        .from("transactions")
+        .select("id, amount, status, circle_contract_address")
+        .eq("circle_transaction_id", txHash)
+        .eq("wallet_id", wallet.id)
+        .single()
+    ).data as ExistingTransaction | null;
+
+  const existing = await findExisting();
 
   if (existing) {
-    const updates: Record<string, unknown> = {};
-    if (existing.status !== state) updates.status = state;
-    if (parsedAmount > 0 && Number(existing.amount) === 0) updates.amount = parsedAmount;
-    if (counterpartyAddress && existing.circle_contract_address !== counterpartyAddress) {
-      updates.circle_contract_address = counterpartyAddress;
-    }
-    if (Object.keys(updates).length > 0) {
-      await supabase.from("transactions").update(updates).eq("id", existing.id);
-    }
+    await applyNotification(supabase, existing, state, parsedAmount, counterpartyAddress);
   } else {
-    const { error: insertError } = await supabase
+    // One row per wallet and transaction (a unique constraint). If the Activity sync
+    // stored this transaction since the lookup above, skip the insert like the sync
+    // does, then apply this notification to the row it stored.
+    const { data: inserted, error: insertError } = await supabase
       .from("transactions")
-      .insert(record);
+      .upsert(record, {
+        onConflict: "wallet_id,circle_transaction_id",
+        ignoreDuplicates: true,
+      })
+      .select("id");
     if (insertError) {
       console.error("Error inserting transaction:", insertError);
+    } else if (!inserted?.length) {
+      const stored = await findExisting();
+      if (stored) {
+        await applyNotification(supabase, stored, state, parsedAmount, counterpartyAddress);
+      }
     }
   }
 

@@ -57,9 +57,9 @@ const inbound = (over: Record<string, unknown> = {}) =>
     },
   });
 
-/** Wallet lookups, then: no existing transaction row, and the insert. */
+/** Wallet lookups, then: no existing transaction row, and the insert (which stores it). */
 function queueInbound(walletLookups: ReturnType<typeof queryBuilder>[]) {
-  const insert = queryBuilder({});
+  const insert = queryBuilder({ data: [{ id: "row-1" }] });
   queueTables(admin, {
     wallets: walletLookups,
     transactions: [queryBuilder({ data: null }), insert],
@@ -147,13 +147,41 @@ describe("POST /api/webhooks/circle — recording", () => {
 
     expect((await POST(signed(inbound()))).status).toBe(200);
 
-    expect(insert.insert.mock.calls[0][0]).toMatchObject({
+    expect(insert.upsert.mock.calls[0][0]).toMatchObject({
       wallet_id: ALICE.id,
       profile_id: ALICE.profile_id,
       transaction_type: "USDC_TRANSFER_IN",
       amount: 5,
       circle_transaction_id: TX,
     });
+    // Same rule as the Activity sync: one row per wallet and transaction.
+    expect(insert.upsert.mock.calls[0][1]).toEqual({
+      onConflict: "wallet_id,circle_transaction_id",
+      ignoreDuplicates: true,
+    });
+  });
+
+  it("skips the insert when the Activity sync stored the transaction first, and updates that row", async () => {
+    const syncRow = { id: "row-sync", amount: 5, status: "PENDING", circle_contract_address: "0x" + "b2".repeat(20) };
+    const skipped = queryBuilder({ data: [] }); // ON CONFLICT DO NOTHING: no row inserted
+    const update = queryBuilder({});
+    queueTables(admin, {
+      wallets: [queryBuilder({ data: wallet }), queryBuilder({ data: wallet })],
+      transactions: [
+        queryBuilder({ data: null }), // the webhook looks first: nothing stored yet
+        skipped, // ...the sync stores it in between, so the webhook's insert is skipped
+        queryBuilder({ data: syncRow }), // the webhook reads the row the sync stored
+        update,
+      ],
+    });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect((await POST(signed(inbound()))).status).toBe(200);
+
+    expect(skipped.upsert).toHaveBeenCalledTimes(1);
+    expect(update.update).toHaveBeenCalledWith({ status: "COMPLETE" });
+    expect(update.eq).toHaveBeenCalledWith("id", "row-sync");
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("refreshes the balance directly, without calling our own API", async () => {

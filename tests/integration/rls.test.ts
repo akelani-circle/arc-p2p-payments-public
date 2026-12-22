@@ -189,6 +189,17 @@ describe("transactions", () => {
       });
     expect(sync.error).toBeNull();
 
+    // What the webhook does (service role): the skipped insert returns no row.
+    const webhook = await service
+      .from("transactions")
+      .upsert(row(alice, { circle_transaction_id: hash, status: "COMPLETE" }), {
+        onConflict: "wallet_id,circle_transaction_id",
+        ignoreDuplicates: true,
+      })
+      .select("id");
+    expect(webhook.error).toBeNull();
+    expect(webhook.data).toEqual([]);
+
     const { data } = await service
       .from("transactions")
       .select("id")
