@@ -19,7 +19,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { defineChain, parseGwei, type PublicClient } from 'viem';
+import { defineChain, type PublicClient } from 'viem';
 import { createPublicClient } from 'viem';
 import {
     type P256Credential,
@@ -38,6 +38,7 @@ import {
 } from '@circle-fin/modular-wallets-core';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser-client';
 import { getSendErrorMessage } from '@/lib/wallets/send-error';
+import { estimateUserOperationFees } from '@/lib/wallets/user-operation-fees';
 
 export const arcTestnet = defineChain({
     id: 5042002,
@@ -226,33 +227,8 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                     chain: arcTestnet,
                     transport: modularTransport,
                     userOperation: {
-                        async estimateFeesPerGas({ account, bundlerClient, userOperation }) {
-                            const MIN_PRIORITY_FEE = parseGwei('1');
-                            const fees = await bundlerClient.request({
-                                // Pimlico-specific method, not in viem's bundler RPC schema
-                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                method: 'pimlico_getUserOperationGasPrice' as any,
-                            }).catch(() => null);
-
-                            if (fees) {
-                                const { fast } = fees as unknown as {
-                                    fast: { maxFeePerGas: string; maxPriorityFeePerGas: string };
-                                };
-                                return {
-                                    maxFeePerGas: BigInt(fast.maxFeePerGas),
-                                    maxPriorityFeePerGas: BigInt(fast.maxPriorityFeePerGas) < MIN_PRIORITY_FEE
-                                        ? MIN_PRIORITY_FEE
-                                        : BigInt(fast.maxPriorityFeePerGas),
-                                };
-                            }
-
-                            const block = await publicClient.getBlock();
-                            const baseFee = block.baseFeePerGas ?? parseGwei('48');
-                            return {
-                                maxFeePerGas: baseFee * BigInt(2) + MIN_PRIORITY_FEE,
-                                maxPriorityFeePerGas: MIN_PRIORITY_FEE,
-                            };
-                        },
+                        estimateFeesPerGas: ({ bundlerClient }) =>
+                            estimateUserOperationFees(bundlerClient),
                     },
                 });
 
