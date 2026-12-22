@@ -26,7 +26,7 @@ import { useState } from "react";
 import { calculateFontSize } from "@/lib/utils/calculate-font-size";
 import { RecipientSearchInput } from "@/components/recipient-search.input";
 import { useWeb3 } from "@/components/web3-provider";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import TransactionResultDialog from "@/components/transaction-result-dialog";
 import AddressValidationDialog from "./ui/address-validation-dialog";
 
@@ -40,8 +40,6 @@ export default function WalletTab() {
 
   const { account, isConnected, sendUSDC } = useWeb3();
 
-  const { toast } = useToast();
-
   const currentAddress = account?.address || null;
 
   const isValidRecipient = /^0x[a-fA-F0-9]{40}$/.test(recipient);
@@ -49,19 +47,15 @@ export default function WalletTab() {
   const handlePayButtonClick = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isConnected || !currentAddress) {
-      toast({
-        title: "Not connected",
+      toast.error("Not connected", {
         description: "Please connect your wallet first",
-        variant: "destructive",
       });
       return;
     }
 
     if (amount === "0" || amount === "" || amount.endsWith(".")) {
-      toast({
-        title: "Invalid amount",
+      toast.error("Invalid amount", {
         description: "Please enter a valid amount",
-        variant: "destructive",
       });
       return;
     }
@@ -76,10 +70,8 @@ export default function WalletTab() {
     try {
       const txHash = await sendUSDC(recipient, amount);
       if (txHash) {
-        toast({
-          title: "Transaction sent!",
+        toast.success("Transaction sent!", {
           description: `Transaction hash: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`,
-          variant: "default",
         });
 
         setRecipient("");
@@ -91,11 +83,9 @@ export default function WalletTab() {
       }
     } catch (error) {
       console.error(error);
-      toast({
-        title: "Transaction failed",
+      toast.error("Transaction failed", {
         description:
           error instanceof Error ? error.message : "Something went wrong",
-        variant: "destructive",
       });
     } finally {
       setIsLoading(false);
