@@ -29,7 +29,7 @@ const nextConfig: NextConfig = {
     if (!URL.canParse(url) || !isLoopback(new URL(url).hostname)) return [];
     return [
       {
-        source: `${SUPABASE_PROXY_PATH}/:api(auth|rest|realtime)/v1/:path*`,
+        source: `${SUPABASE_PROXY_PATH}/:api(rest|realtime)/v1/:path*`,
         destination: `${new URL(url).origin}/:api/v1/:path*`,
       },
     ];

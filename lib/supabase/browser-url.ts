@@ -24,22 +24,13 @@ export function isLoopback(hostname: string): boolean {
 }
 
 /**
- * How the browser should reach Supabase.
+ * The Supabase URL the browser should call.
  *
  * A local Supabase (127.0.0.1) is only reachable by a browser on the same machine.
  * When the page is served from anywhere else, such as a hosted preview, calls go
  * through this app instead (see `rewrites` in next.config.ts).
  */
-export function browserSupabase(supabaseUrl: string, page: URL | Location) {
-  if (isLoopback(page.hostname)) return { url: supabaseUrl };
-
-  const { hostname } = new URL(supabaseUrl);
-  if (!isLoopback(hostname)) return { url: supabaseUrl };
-
-  return {
-    url: `${page.origin}${SUPABASE_PROXY_PATH}`,
-    // supabase-js names the session cookie after its URL. The server still uses the
-    // original URL, so keep the name it looks for.
-    cookieOptions: { name: `sb-${hostname.split(".")[0]}-auth-token` },
-  };
+export function browserSupabaseUrl(supabaseUrl: string, page: URL | Location): string {
+  const reachable = isLoopback(page.hostname) || !isLoopback(new URL(supabaseUrl).hostname);
+  return reachable ? supabaseUrl : `${page.origin}${SUPABASE_PROXY_PATH}`;
 }

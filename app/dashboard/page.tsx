@@ -45,7 +45,7 @@ export default async function Dashboard() {
     .single();
 
   if (!profile) {
-    return redirect("/sign-in");
+    return redirect("/onboarding");
   }
 
   const { data: wallets } = await supabase

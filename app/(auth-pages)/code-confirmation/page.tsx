@@ -28,7 +28,8 @@ import {
 import { GlobalContext } from "@/contexts/global-context";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { loadSession } from "@/lib/auth/browser-session";
+import { postAuth } from "@/lib/auth/post-auth";
 import {
   toPasskeyTransport,
   toWebAuthnCredential,
@@ -42,7 +43,6 @@ const clientUrl = process.env.NEXT_PUBLIC_CIRCLE_CLIENT_URL;
 const passkeyTransport = toPasskeyTransport(clientUrl, clientKey);
 
 export default function CodeConfirmation() {
-  const supabase = createSupabaseBrowserClient();
   const router = useRouter();
   const { phone } = useContext(GlobalContext);
 
@@ -77,39 +77,20 @@ export default function CodeConfirmation() {
 
     setLoading(true);
 
-    const {
-      data: { session },
-      error,
-    } = await supabase.auth.verifyOtp({
+    const { redirectTo, error } = await postAuth("/api/auth/verify-code", {
       phone,
-      token: confirmationCode,
-      type: "sms",
+      code: confirmationCode,
     });
 
-    if (error) {
-      alert(error.message);
+    if (error || !redirectTo) {
+      alert(error ?? "Could not initialize session");
       setLoading(false);
       return;
     }
 
-    if (!session) {
-      alert("Could not initialize session");
-      setLoading(false);
-      return;
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select()
-      .eq("auth_user_id", session.user.id)
-      .single();
-
-    if (!profile) {
-      router.push("/onboarding");
-      return;
-    }
-
-    router.push("/dashboard");
+    // Tells the wallet, which is loaded once per tab, that someone signed in.
+    await loadSession().catch(() => null);
+    router.push(redirectTo);
   };
 
   return (

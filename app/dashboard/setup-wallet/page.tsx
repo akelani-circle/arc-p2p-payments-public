@@ -20,22 +20,19 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PasskeySetup } from '@/components/passkey-setup';
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { loadSession } from "@/lib/auth/browser-session";
 import { useEffect, useState } from 'react';
 
 export default function SetupWalletPage() {
   const router = useRouter();
-  const supabase = createSupabaseBrowserClient();
   const searchParams = useSearchParams();
   const username = searchParams.get('username') || '';
   const [walletSetupComplete, setWalletSetupComplete] = useState<boolean>()
 
   const getUser = async () => {
-    const {
-      data: { user: loggedUser },
-    } = await supabase.auth.getUser();
+    const session = await loadSession().catch(() => null)
 
-    if (loggedUser?.user_metadata.wallet_setup_complete) {
+    if (session?.walletSetupComplete) {
       router.push('/dashboard')
       return
     }

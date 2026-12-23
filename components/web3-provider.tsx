@@ -36,7 +36,7 @@ import {
     toWebAuthnCredential,
     encodeTransfer,
 } from '@circle-fin/modular-wallets-core';
-import { createSupabaseBrowserClient } from '@/lib/supabase/browser-client';
+import { watchSession } from '@/lib/auth/browser-session';
 import { getSendErrorMessage } from '@/lib/wallets/send-error';
 import { estimateUserOperationFees } from '@/lib/wallets/user-operation-fees';
 
@@ -135,17 +135,12 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
     const [error, setError] = useState<string | null>(null);
     const [credential, setCredential] = useState<P256Credential | null>(null);
     const [balance, setBalance] = useState<TokenBalance>(initialBalance);
-    // undefined until Supabase reports the session, null when signed out.
+    // undefined until the server reports the session, null when signed out.
     const [authUserId, setAuthUserId] = useState<string | null | undefined>(undefined);
 
     // This provider lives in the root layout, so it outlives sign-in and sign-out. Follow the
     // signed-in user, or the wallet stays whatever was loaded on the first page of the tab.
-    useEffect(() => {
-        const { data: { subscription } } = createSupabaseBrowserClient().auth.onAuthStateChange(
-            (_event, session) => setAuthUserId(session?.user.id ?? null)
-        );
-        return () => subscription.unsubscribe();
-    }, []);
+    useEffect(() => watchSession((session) => setAuthUserId(session?.userId ?? null)), []);
 
     useEffect(() => {
         if (typeof window === 'undefined' || authUserId === undefined) return;

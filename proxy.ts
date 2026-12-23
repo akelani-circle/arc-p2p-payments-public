@@ -20,14 +20,38 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseReqResClient } from "@/lib/supabase/server-client";
 
 export async function proxy(request: NextRequest) {
+  // Collects the cookies of a renewed login, which every response below has to carry.
+  const renewed = new NextResponse();
+  const supabase = await createSupabaseReqResClient(request, renewed);
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const withRenewedLogin = (response: NextResponse) => {
+    renewed.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+    return response;
+  };
+
+  if (!user && request.nextUrl.pathname.startsWith("/dashboard")) {
+    return withRenewedLogin(NextResponse.redirect(new URL("/sign-in", request.url)));
+  }
+
+  if (request.nextUrl.pathname === "/") {
+    return withRenewedLogin(NextResponse.redirect(new URL("/sign-in", request.url)));
+  }
+
+  // Built after the check above, so the page or route also sees the renewed login.
+  const response = withRenewedLogin(
+    NextResponse.next({
+      request: {
+        headers: request.headers,
+      },
+    })
+  );
+
   const origin = request.headers.get('origin') || '';
   const allowedOrigins = ['http://localhost:3000'];
-
-  const response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  });
 
   if (allowedOrigins.includes(origin)) {
     response.headers.set('Access-Control-Allow-Origin', origin);
@@ -37,20 +61,6 @@ export async function proxy(request: NextRequest) {
       'Access-Control-Allow-Headers',
       'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
     );
-  }
-
-  const supabase = await createSupabaseReqResClient(request, response);
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user && request.nextUrl.pathname.startsWith("/dashboard")) {
-    return NextResponse.redirect(new URL("/sign-in", request.url));
-  }
-
-  if (request.nextUrl.pathname === "/") {
-    return NextResponse.redirect(new URL("/sign-in", request.url))
   }
 
   return response;

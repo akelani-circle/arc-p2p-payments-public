@@ -17,38 +17,28 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createServerClient } from "@supabase/ssr";
-import { browserSupabase } from "@/lib/supabase/browser-url";
+import { browserSupabaseUrl } from "@/lib/supabase/browser-url";
 import nextConfig from "@/next.config";
 
 const LOCAL = "http://127.0.0.1:54321";
 const HOSTED = "https://abc.supabase.co";
 const PREVIEW = "https://abc.preview.studio.arc.io";
 
-describe("browserSupabase", () => {
+describe("browserSupabaseUrl", () => {
   it.each(["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"])(
     "calls a local Supabase directly from %s",
     (page) => {
-      expect(browserSupabase(LOCAL, new URL(page))).toEqual({ url: LOCAL });
+      expect(browserSupabaseUrl(LOCAL, new URL(page))).toBe(LOCAL);
     }
   );
 
   it.each(["http://localhost:3000", PREVIEW])("calls a hosted Supabase directly from %s", (page) => {
-    expect(browserSupabase(HOSTED, new URL(page))).toEqual({ url: HOSTED });
+    expect(browserSupabaseUrl(HOSTED, new URL(page))).toBe(HOSTED);
   });
 
-  it.each([LOCAL, "http://localhost:54321"])(
-    "goes through the app when %s is not reachable, with the session cookie the server reads",
-    (url) => {
-      const { url: proxied, cookieOptions } = browserSupabase(url, new URL(`${PREVIEW}/dashboard`));
-      expect(proxied).toBe(`${PREVIEW}/supabase-proxy`);
-
-      const server = createServerClient(url, "key", {
-        cookies: { getAll: () => [], setAll: () => {} },
-      });
-      expect(server).toHaveProperty("storageKey", cookieOptions?.name);
-    }
-  );
+  it.each([LOCAL, "http://localhost:54321"])("goes through the app when %s is not reachable", (url) => {
+    expect(browserSupabaseUrl(url, new URL(`${PREVIEW}/dashboard`))).toBe(`${PREVIEW}/supabase-proxy`);
+  });
 });
 
 describe("Supabase rewrites", () => {
@@ -56,11 +46,11 @@ describe("Supabase rewrites", () => {
     vi.unstubAllEnvs();
   });
 
-  it("forwards only the auth, data and Realtime APIs of a local Supabase", async () => {
+  it("forwards only the data and Realtime APIs of a local Supabase", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", LOCAL);
     expect(await nextConfig.rewrites!()).toEqual([
       {
-        source: "/supabase-proxy/:api(auth|rest|realtime)/v1/:path*",
+        source: "/supabase-proxy/:api(rest|realtime)/v1/:path*",
         destination: `${LOCAL}/:api/v1/:path*`,
       },
     ]);

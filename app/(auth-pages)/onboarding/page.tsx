@@ -22,6 +22,7 @@ import { getErrorMessage } from "@/lib/utils/utils";
 import { Button } from "@/components/ui/button";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { getSession } from "@/lib/auth/browser-session";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -45,14 +46,12 @@ export default function Onboarding() {
     setLoading(true)
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const session = await getSession();
 
       const { error: profileError } = await supabase
         .from("profiles")
         .insert({
-          auth_user_id: user?.id,
+          auth_user_id: session?.userId,
           name: firstName,
         })
 

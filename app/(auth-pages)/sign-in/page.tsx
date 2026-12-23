@@ -20,8 +20,8 @@
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 import { GlobalContext } from "@/contexts/global-context";
+import { postAuth } from "@/lib/auth/post-auth";
 import { useRouter } from "next/navigation";
 import { ChangeEventHandler, useContext, useMemo, useState } from "react";
 import { InputMask, unformat } from "@react-input/mask";
@@ -33,7 +33,6 @@ const phoneReplacement = {
 }
 
 export default function SignIn() {
-  const supabase = createSupabaseBrowserClient()
   const router = useRouter()
   const [phone, setPhone] = useState('')
   const [unmaskedPhone, setUnmaskedPhone] = useState('')
@@ -64,12 +63,10 @@ export default function SignIn() {
 
     setLoading(true)
 
-    const { error: otpSignInError } = await supabase.auth.signInWithOtp({
-      phone: prefixedPhone
-    })
+    const { error: sendCodeError } = await postAuth('/api/auth/send-code', { phone: prefixedPhone })
 
-    if (otpSignInError) {
-      alert(otpSignInError.message)
+    if (sendCodeError) {
+      alert(sendCodeError)
       setLoading(false)
       return
     }
