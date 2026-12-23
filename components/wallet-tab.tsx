@@ -20,13 +20,12 @@
 
 import { Button } from "@/components/ui/button";
 import { LogOut, RotateCw } from "lucide-react";
-import { signOutAction } from "@/app/actions";
 import VirtualKeyboard from "@/components/virtual-keyboard";
 import { useState } from "react";
 import { calculateFontSize } from "@/lib/utils/calculate-font-size";
 import { RecipientSearchInput } from "@/components/recipient-search.input";
 import { useWeb3 } from "@/components/web3-provider";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import TransactionResultDialog from "@/components/transaction-result-dialog";
 import AddressValidationDialog from "./ui/address-validation-dialog";
 
@@ -40,8 +39,6 @@ export default function WalletTab() {
 
   const { account, isConnected, sendUSDC } = useWeb3();
 
-  const { toast } = useToast();
-
   const currentAddress = account?.address || null;
 
   const isValidRecipient = /^0x[a-fA-F0-9]{40}$/.test(recipient);
@@ -49,19 +46,15 @@ export default function WalletTab() {
   const handlePayButtonClick = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isConnected || !currentAddress) {
-      toast({
-        title: "Not connected",
+      toast.error("Not connected", {
         description: "Please connect your wallet first",
-        variant: "destructive",
       });
       return;
     }
 
     if (amount === "0" || amount === "" || amount.endsWith(".")) {
-      toast({
-        title: "Invalid amount",
+      toast.error("Invalid amount", {
         description: "Please enter a valid amount",
-        variant: "destructive",
       });
       return;
     }
@@ -75,27 +68,18 @@ export default function WalletTab() {
 
     try {
       const txHash = await sendUSDC(recipient, amount);
-      if (txHash) {
-        toast({
-          title: "Transaction sent!",
-          description: `Transaction hash: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`,
-          variant: "default",
-        });
+      toast.success("Transaction sent!", {
+        description: `Transaction hash: ${txHash.slice(0, 10)}...${txHash.slice(-6)}`,
+      });
 
-        setRecipient("");
-        setAmount("0");
-        setTransactionSent(true);
-        setTransactionHash(txHash);
-      } else {
-        throw new Error("Transaction failed - no hash returned");
-      }
+      setRecipient("");
+      setAmount("0");
+      setTransactionSent(true);
+      setTransactionHash(txHash);
     } catch (error) {
-      console.error(error);
-      toast({
-        title: "Transaction failed",
+      toast.error("Transaction failed", {
         description:
           error instanceof Error ? error.message : "Something went wrong",
-        variant: "destructive",
       });
     } finally {
       setIsLoading(false);
@@ -122,7 +106,8 @@ export default function WalletTab() {
       />
       <form
         className="flex items-center justify-between w-full pb-4"
-        action={signOutAction}
+        action="/api/auth/sign-out"
+        method="post"
       >
         <Button className="ml-auto" variant="ghost" size="icon">
           <LogOut />

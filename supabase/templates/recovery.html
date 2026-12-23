@@ -1,0 +1,9 @@
+<h2>Reset your password</h2>
+
+<p>Follow this link to reset the password for your account:</p>
+{{/* RedirectTo is /auth/callback?redirect_to=... in the app, or SiteURL when the app's address is not in additional_redirect_urls. */}}
+{{ if eq .RedirectTo .SiteURL }}
+<p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}">Reset password</a></p>
+{{ else }}
+<p><a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}">Reset password</a></p>
+{{ end }}

@@ -19,9 +19,8 @@
 "use client";
 
 import { GlobalContextProvider } from "@/contexts/global-context";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
-import type { User } from "@supabase/supabase-js";
-import { useRouter } from "next/navigation";
+import { getSession } from "@/lib/auth/browser-session";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 export default function Layout({
@@ -30,27 +29,26 @@ export default function Layout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const supabase = createSupabaseBrowserClient();
-  const [user, setUser] = useState<User | null>()
+  const pathname = usePathname();
+  const [ready, setReady] = useState(false)
 
-  const getUser = async () => {
-    const {
-      data: { user: loggedUser },
-    } = await supabase.auth.getUser();
+  const checkSession = async () => {
+    const session = await getSession().catch(() => null)
 
-    if (loggedUser) {
+    // Onboarding is for signed-in users, and its own layout decides who may see it.
+    if (session && pathname !== '/onboarding') {
       router.push('/dashboard')
       return
     }
 
-    setUser(null)
+    setReady(true)
   }
 
   useEffect(() => {
-    getUser()
+    checkSession()
   }, [])
 
-  if (user === undefined) return null;
+  if (!ready) return null;
 
   return (
     <GlobalContextProvider>

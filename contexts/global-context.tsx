@@ -28,14 +28,21 @@ interface Context {
   updateState: (newValues: Partial<Context>) => void
 }
 
+// Kept for the tab, because some hosts turn the step from phone to code into a full page load.
+const PHONE_KEY = 'sign-in-phone'
+
 export const GlobalContext = createContext<Context>({
   updateState: () => {}
 })
 
 export function GlobalContextProvider({ children }: PropsWithChildren) {
-  const [state, setState] = useState({})
+  // The sign-in layout only renders this in the browser, never on the server.
+  const [state, setState] = useState<Partial<Context>>(() => ({
+    phone: sessionStorage.getItem(PHONE_KEY) ?? undefined
+  }))
 
   const updateState = (newValues: Partial<Context>) => {
+    if (newValues.phone) sessionStorage.setItem(PHONE_KEY, newValues.phone)
     setState(prevState => ({ ...prevState, ...newValues }))
   }
 

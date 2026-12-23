@@ -110,10 +110,8 @@ export async function POST(req: NextRequest) {
 
     interface CircleTransfer {
       txHash: string;
-      fromAddress?: string;
-      from?: string;
-      toAddress?: string;
-      to?: string;
+      from: string;
+      to: string;
       amount: string;
       createDate: string;
       state: string;
@@ -135,8 +133,8 @@ export async function POST(req: NextRequest) {
 
     interface Transaction {
       hash: string;
-      from?: string;
-      to?: string;
+      from: string;
+      to: string;
       amount: string;
       timestamp: string;
       networkId: number;
@@ -151,15 +149,12 @@ export async function POST(req: NextRequest) {
     }
 
     const transactions: Transaction[] = (circleData as CircleResponse).data.transfers.map((transfer: CircleTransfer) => {
-      const fromAddress = transfer.fromAddress || transfer.from;
-      const isSent =
-        fromAddress && fromAddress.toLowerCase() === walletId.toLowerCase();
-      const transactionType = isSent ? "sent" : "received";
+      const transactionType = sameAddress(transfer.from, walletId) ? "sent" : "received";
 
       return {
         hash: transfer.txHash,
-        from: transfer.fromAddress,
-        to: transfer.toAddress,
+        from: transfer.from,
+        to: transfer.to,
         amount: transfer.amount,
         timestamp: transfer.createDate,
         networkId: ARC_CHAIN_ID,

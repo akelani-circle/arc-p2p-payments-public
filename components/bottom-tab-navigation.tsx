@@ -19,9 +19,8 @@
 "use client";
 import { type MouseEventHandler, useEffect, useMemo, useState } from "react";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { User } from "@supabase/supabase-js";
 import { History, Wallet } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { loadSession } from "@/lib/auth/browser-session";
 import millify from "millify";
 import { useWeb3 } from "@/components/web3-provider";
 import { usePathname, useRouter } from "next/navigation";
@@ -33,8 +32,7 @@ const triggerClass =
   "flex w-[100px] flex-col items-center gap-0.5 rounded-[40px] px-0 py-2 transition-colors duration-200 data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none";
 
 export default function BottomTabNavigation() {
-  const supabase = createSupabaseBrowserClient();
-  const [user, setUser] = useState<User | null>();
+  const [walletSetupComplete, setWalletSetupComplete] = useState(false);
   const { account } = useWeb3();
   const { balance: web3Balance, refreshBalances, isRefreshing } = useBalance();
   const router = useRouter();
@@ -96,19 +94,14 @@ export default function BottomTabNavigation() {
     }
   }, [web3Balance]);
 
-  const getUser = async () => {
-    const {
-      data: { user: loggedUser },
-    } = await supabase.auth.getUser();
-    setUser(loggedUser);
-  };
-
   useEffect(() => {
-    if (user?.user_metadata.wallet_setup_complete) return;
-    getUser();
-  }, [user]);
+    if (walletSetupComplete) return;
+    loadSession()
+      .then((session) => setWalletSetupComplete(!!session?.walletSetupComplete))
+      .catch((error) => console.error("Error checking the session:", error));
+  }, [walletSetupComplete, pathname]);
 
-  if (!user?.user_metadata.wallet_setup_complete) return null;
+  if (!walletSetupComplete) return null;
 
   return (
     // Floating pill nav: the trigger classes restate the defaults so tailwind-merge drops the docked treatment.

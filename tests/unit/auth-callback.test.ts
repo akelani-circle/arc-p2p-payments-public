@@ -24,19 +24,18 @@ const admin = vi.hoisted(() => ({ from: vi.fn() }));
 const createWallet = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server-client", () => ({ createSupabaseServerClient: async () => user }));
 vi.mock("@/lib/supabase/admin-client", () => ({ createSupabaseAdminClient: () => admin }));
-vi.mock("@/lib/utils/base-url", () => ({ resolveBaseUrl: async () => "https://app.example.com" }));
 vi.mock("@/lib/circle/wallets", () => ({ STORED_BLOCKCHAIN: "ARC", createWalletSetWithWallet: createWallet }));
 
 import { GET } from "@/app/auth/callback/route";
 
-const call = (query: string) => GET(new Request(`https://app.example.com/auth/callback?${query}`));
+const call = (query: string) => GET(new Request(`http://localhost:3000/auth/callback?${query}`));
 const location = (res: Response) => res.headers.get("location");
 
 beforeEach(() => {
   user.from.mockReset();
   admin.from.mockReset();
   createWallet.mockReset();
-  user.auth.exchangeCodeForSession.mockResolvedValue({
+  user.auth.exchangeCodeForSession.mockReset().mockResolvedValue({
     data: { user: { id: "auth-1", email: "a@example.com" } },
     error: null,
   });
@@ -50,24 +49,36 @@ describe("GET /auth/callback — redirects", () => {
 
   it("sends the user to the requested path on this site", async () => {
     expect(location(await call("code=abc&redirect_to=/dashboard/reset-password"))).toBe(
-      "https://app.example.com/dashboard/reset-password"
+      "/dashboard/reset-password"
     );
+  });
+
+  it("keeps the query and hash of the path", async () => {
+    expect(location(await call("code=abc&next=/dashboard?tab=1%23top"))).toBe("/dashboard?tab=1#top");
   });
 
   it.each([
     ["a protocol-relative URL", "//evil.example"],
     ["an absolute URL", "https://evil.example"],
     ["a backslash trick", "/\\evil.example"],
+    ["a tab the browser drops", "/\t/evil.example"],
+    ["a dot segment", "/.//evil.example"],
+    ["a script", "javascript:alert(1)"],
   ])("does not redirect off-site for %s", async (_name, target) => {
     const res = await call(`code=abc&redirect_to=${encodeURIComponent(target)}`);
-    expect(new URL(location(res)!).origin).toBe("https://app.example.com");
-    expect(new URL(location(res)!).pathname).toBe("/");
+    expect(location(res)).toBe("/");
+  });
+
+  it("asks for a click before using up the token of our own email", async () => {
+    const res = await call("redirect_to=/dashboard/reset-password&token_hash=pkce_a%26b");
+    expect(location(res)).toBe("/auth/confirm?token_hash=pkce_a%26b");
+    expect(user.auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 
   it("goes to the error page when the code is invalid", async () => {
     user.auth.exchangeCodeForSession.mockResolvedValue({ data: {}, error: { message: "bad" } });
-    expect(location(await call("code=bad"))).toBe("https://app.example.com/auth/auth-error");
-    expect(location(await call(""))).toBe("https://app.example.com/auth/auth-error");
+    expect(location(await call("code=bad"))).toBe("/auth/auth-error");
+    expect(location(await call(""))).toBe("/auth/auth-error");
   });
 });
 
@@ -100,13 +111,13 @@ describe("GET /auth/callback — first sign-in", () => {
       wallet_address: "0x" + "ab".repeat(20),
       blockchain: "ARC",
     });
-    expect(location(res)).toBe("https://app.example.com/");
+    expect(location(res)).toBe("/");
   });
 
   it("goes to the error page if the wallet cannot be created", async () => {
     queueTables(user, { wallets: [queryBuilder({ data: null })] });
     createWallet.mockRejectedValue(new Error("circle down"));
-    expect(location(await call("code=abc"))).toBe("https://app.example.com/auth/auth-error");
+    expect(location(await call("code=abc"))).toBe("/auth/auth-error");
   });
 
   it("goes to the error page if the wallet cannot be saved", async () => {
@@ -114,6 +125,6 @@ describe("GET /auth/callback — first sign-in", () => {
       wallets: [queryBuilder({ data: null }), queryBuilder({ error: { message: "dup", code: "23505" } })],
     });
     createWallet.mockResolvedValue({ id: "cw", address: "0x" + "ab".repeat(20), walletSetId: "ws" });
-    expect(location(await call("code=abc"))).toBe("https://app.example.com/auth/auth-error");
+    expect(location(await call("code=abc"))).toBe("/auth/auth-error");
   });
 });

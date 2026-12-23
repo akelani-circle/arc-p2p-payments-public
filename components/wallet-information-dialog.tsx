@@ -27,7 +27,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useToast } from "@/hooks/use-toast";
+import { toast } from "sonner";
 import { InfoIcon, Copy, CheckCircle, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { getExplorerUrl } from "@/lib/utils/get-explorer-url";
@@ -41,7 +41,6 @@ interface WalletInformationDialogProps {
 }
 
 export function WalletInformationDialog({ wallets }: WalletInformationDialogProps) {
-  const { toast } = useToast();
   const [copied, setCopied] = useState(false);
 
   const wallet = wallets[0];
@@ -49,8 +48,7 @@ export function WalletInformationDialog({ wallets }: WalletInformationDialogProp
   const copyAddress = (address: string) => {
     navigator.clipboard.writeText(address);
     setCopied(true);
-    toast({
-      title: "Address copied",
+    toast.success("Address copied", {
       description: "The wallet address has been copied to your clipboard",
     });
     setTimeout(() => setCopied(false), 2000);

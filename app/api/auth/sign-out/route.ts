@@ -16,17 +16,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-const { CIRCLE_API_KEY, CIRCLE_ENTITY_SECRET } = process.env;
+import type { NextRequest } from "next/server";
+import { redirectTo, rejectCrossSite } from "@/lib/auth/session";
+import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 
-if (!CIRCLE_API_KEY?.trim()) {
-  throw new Error("CIRCLE_API_KEY environment variable is missing or empty");
+export async function POST(req: NextRequest) {
+  const denied = rejectCrossSite(req);
+  if (denied) return denied;
+
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut();
+
+  return redirectTo("/sign-in");
 }
-
-if (!CIRCLE_ENTITY_SECRET?.trim()) {
-  throw new Error("CIRCLE_ENTITY_SECRET environment variable is missing or empty");
-}
-
-/** @type {import('next').NextConfig} */
-const nextConfig = {};
-
-module.exports = nextConfig;

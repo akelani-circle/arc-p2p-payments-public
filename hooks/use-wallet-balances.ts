@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import type { RealtimeChannel, RealtimePostgresUpdatePayload } from "@supabase/supabase-js";
 import axios from "axios";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { CHANNEL_CONFIG, subscribeOrPoll } from "@/lib/supabase/subscribe-or-poll";
 
 export function useWalletBalances() {
   const { account, isConnected, isInitialized } = useWeb3();
@@ -39,6 +40,13 @@ export function useWalletBalances() {
   const prevAddressRef = useRef<string | null>(null);
   const isRefreshingRef = useRef(false);
   const realtimeChannelRef = useRef<RealtimeChannel | null>(null);
+  // Goes up on every refresh and Realtime update, so an older reload can tell it is outdated.
+  const versionRef = useRef(0);
+  const shownBalanceRef = useRef(0);
+
+  useEffect(() => {
+    shownBalanceRef.current = balance.token;
+  }, [balance.token]);
 
   interface BalanceResponse {
     balance: string;
@@ -101,6 +109,7 @@ export function useWalletBalances() {
     }
 
     isRefreshingRef.current = true;
+    versionRef.current++;
 
     setBalance((prev) => ({
       ...prev,
@@ -148,8 +157,19 @@ export function useWalletBalances() {
 
   const prevBalanceRef = useRef<number | null>(null);
 
+  const showNewBalance = useCallback((newBalance: number) => {
+    prevBalanceRef.current = newBalance;
+    toast.info(`Balance: ${newBalance} USDC`);
+
+    setBalance((prev) => ({
+      ...prev,
+      token: newBalance,
+    }));
+  }, []);
+
   const updateWalletBalance = useCallback(
     (payload: RealtimePostgresUpdatePayload<Record<string, string>>) => {
+      versionRef.current++;
       const newBalance = Number(payload.new.balance);
 
       if (isNaN(newBalance)) {
@@ -165,15 +185,35 @@ export function useWalletBalances() {
         return;
       }
 
-      prevBalanceRef.current = newBalance;
-      toast.info(`Balance: ${newBalance} USDC`);
-
-      setBalance((prev) => ({
-        ...prev,
-        token: newBalance,
-      }));
+      showNewBalance(newBalance);
     },
-    [],
+    [showNewBalance],
+  );
+
+  // Picks up a stored balance that Realtime did not deliver, without asking Circle.
+  const reloadBalance = useCallback(
+    async (address: string): Promise<boolean> => {
+      // The first load and refreshes read the balance themselves.
+      if (!balancesLoadedRef.current || isRefreshingRef.current) return false;
+
+      const version = versionRef.current;
+      const { data, error } = await supabaseRef.current
+        .from("wallets")
+        .select("balance")
+        .eq("wallet_address", address.toLowerCase())
+        .eq("blockchain", "ARC")
+        .maybeSingle();
+
+      if (error) console.error("Error fetching balance from DB:", error);
+      if (error || versionRef.current !== version) return false;
+
+      const storedBalance = Number(data?.balance ?? NaN);
+      if (!isNaN(storedBalance) && storedBalance !== shownBalanceRef.current) {
+        showNewBalance(storedBalance);
+      }
+      return true;
+    },
+    [showNewBalance],
   );
 
   useEffect(() => {
@@ -206,10 +246,11 @@ export function useWalletBalances() {
       realtimeChannelRef.current = null;
     }
 
-    if (!account.address) return;
+    const address = account.address;
+    if (!address) return;
 
     const walletChannel = supabaseRef.current
-      .channel("wallet-updates")
+      .channel("wallet-updates", CHANNEL_CONFIG)
       .on(
         "postgres_changes",
         {
@@ -218,28 +259,30 @@ export function useWalletBalances() {
           table: "wallets",
         },
         (payload) => {
-          const address = payload.new.wallet_address.toLowerCase();
+          const updatedAddress = payload.new.wallet_address.toLowerCase();
           const blockchain = payload.new.blockchain;
 
           if (
             blockchain === "ARC" &&
-            address === account.address?.toLowerCase()
+            updatedAddress === address.toLowerCase()
           ) {
             updateWalletBalance(payload);
           }
         },
-      )
-      .subscribe();
+      );
+    const stopReloads = subscribeOrPoll(walletChannel, () => reloadBalance(address));
 
     realtimeChannelRef.current = walletChannel;
 
     return () => {
+      stopReloads();
+      versionRef.current++;
       if (realtimeChannelRef.current) {
         supabaseRef.current.removeChannel(realtimeChannelRef.current);
         realtimeChannelRef.current = null;
       }
     };
-  }, [account.address, updateWalletBalance]);
+  }, [account.address, updateWalletBalance, reloadBalance]);
 
   return {
     balance,

@@ -2,6 +2,10 @@
 
 Modern peer-to-peer payment system. This sample application uses Next.js, Supabase, and Circle Modular Wallets with Passkey security to demonstrate a seamless, gasless P2P payment system on the Arc Network.
 
+<a href="https://studio.arc.io/app?prompt=Clone%20the%20GitHub%20repo%20https%3A%2F%2Fgithub.com%2Fcirclefin%2Farc-p2p-payments%20and%20help%20me%20run%20it%20locally%2C%20then%20walk%20me%20through%20how%20it%20works.">
+  <img src="public/try-it-on-arc-studio.png" alt="Try it on Arc Studio" width="183" height="38">
+</a>
+
 <img alt="P2P Payments dashboard" src="public/screenshot.png" />
 
 ## Table of Contents
@@ -17,7 +21,6 @@ Modern peer-to-peer payment system. This sample application uses Next.js, Supaba
 ## Prerequisites
 
 - **Node.js v22+** — Install via [nvm](https://github.com/nvm-sh/nvm)
-- **Registry token** — `@crcl-main/onramp-kit` comes from Circle's private registry (see `.npmrc`). Export the token variable named there before `npm install`, or it fails with `E401`
 - **Docker Desktop** — Runs Supabase locally. [Install Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - Circle **[API key](https://console.circle.com/signin)** and **[Entity Secret](https://developers.circle.com/wallets/dev-controlled/register-entity-secret)**
 
@@ -62,7 +65,7 @@ Modern peer-to-peer payment system. This sample application uses Next.js, Supaba
 - Uses [Circle Modular Wallets](https://developers.circle.com/wallets/modular) for managing transactions with Passkey security
 - Uses [Arc Network](https://arc.network/) for fast and low-cost transactions
 - Payments are sent as user operations through a bundler, with gas sponsored by a paymaster
-- **Fund Wallet** uses `@crcl-main/onramp-kit`: the server creates a session for the signed-in user's own wallet and the browser opens Circle's onramp widget with it
+- **Fund Wallet** uses `@circle-fin/onramp-kit`: the server creates a session for the signed-in user's own wallet and the browser opens Circle's onramp widget with it
 - Real-time UI updates powered by Supabase Realtime subscriptions
 - Styled with [Tailwind CSS](https://tailwindcss.com) and components from [shadcn/ui](https://ui.shadcn.com/)
 
@@ -116,7 +119,7 @@ On first visit, you can also sign up with any email and password, then set up yo
 
 ## Testing
 
-- `npm test` runs the unit tests in `tests/unit`. They mock Supabase, Circle and the onramp kit, so they need no credentials, Docker or registry token.
+- `npm test` runs the unit tests in `tests/unit`. They mock Supabase, Circle and the onramp kit, so they need no credentials or Docker.
 - `npm run test:integration` runs `tests/integration` against the local Supabase stack (row-level security, with real users and sessions).
 
 ## Security & Usage Model

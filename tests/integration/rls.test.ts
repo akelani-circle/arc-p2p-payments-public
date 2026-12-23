@@ -172,6 +172,42 @@ describe("transactions", () => {
     expect(data).toMatchObject({ status: "FAILED", amount: 5 });
   });
 
+  it("stores a transaction once per wallet, however many syncs write it", async () => {
+    const hash = "0x" + "f1".repeat(32);
+    const first = await alice.client.from("transactions").insert(row(alice, { circle_transaction_id: hash }));
+    expect(first.error).toBeNull();
+
+    const again = await alice.client.from("transactions").insert(row(alice, { circle_transaction_id: hash }));
+    expect(again.error?.code).toBe("23505"); // unique_violation
+
+    // What the Activity sync does: overlapping syncs skip rows already stored.
+    const sync = await alice.client
+      .from("transactions")
+      .upsert([row(alice, { circle_transaction_id: hash })], {
+        onConflict: "wallet_id,circle_transaction_id",
+        ignoreDuplicates: true,
+      });
+    expect(sync.error).toBeNull();
+
+    // What the webhook does (service role): the skipped insert returns no row.
+    const webhook = await service
+      .from("transactions")
+      .upsert(row(alice, { circle_transaction_id: hash, status: "COMPLETE" }), {
+        onConflict: "wallet_id,circle_transaction_id",
+        ignoreDuplicates: true,
+      })
+      .select("id");
+    expect(webhook.error).toBeNull();
+    expect(webhook.data).toEqual([]);
+
+    const { data } = await service
+      .from("transactions")
+      .select("id")
+      .eq("wallet_id", alice.walletId)
+      .eq("circle_transaction_id", hash);
+    expect(data).toHaveLength(1);
+  });
+
   it("keeps one user's transactions private from another", async () => {
     await service.from("transactions").insert(row(alice, { circle_transaction_id: "0x" + "ee".repeat(32) }));
     const { data } = await bob.client.from("transactions").select("id").eq("wallet_id", alice.walletId);

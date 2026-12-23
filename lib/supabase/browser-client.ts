@@ -16,11 +16,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { createBrowserClient } from "@supabase/ssr";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getSession, onSession } from "@/lib/auth/browser-session";
+import { browserSupabaseUrl } from "@/lib/supabase/browser-url";
 
-export function createSupabaseBrowserClient() {
-  return createBrowserClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
+let browserClient: SupabaseClient | undefined;
+
+/**
+ * Reads data and listens to Realtime as the signed-in user. It has no `auth`: signing in and
+ * out happens on the server, under /api/auth.
+ */
+export function createSupabaseBrowserClient(): SupabaseClient {
+  if (browserClient) return browserClient;
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  // Client components also create a client while rendering on the server, where there is no page.
+  const onServer = typeof window === "undefined";
+  const client = createClient(
+    onServer ? supabaseUrl : browserSupabaseUrl(supabaseUrl, window.location),
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { accessToken: async () => (onServer ? null : ((await getSession())?.accessToken ?? null)) }
   );
+  if (!onServer) {
+    browserClient = client;
+    // Realtime keeps the token it started with, so have it fetch the new one after a sign-in.
+    onSession(() => void client.realtime.setAuth());
+  }
+  return client;
 }

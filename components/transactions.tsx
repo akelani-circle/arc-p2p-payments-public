@@ -20,33 +20,20 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Wallet } from "@/types/database.types";
-import { useEffect, useMemo, useState, type FunctionComponent } from "react";
+import { useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser-client";
+import { CHANNEL_CONFIG, subscribeOrPoll } from "@/lib/supabase/subscribe-or-poll";
 import { Badge } from "@/components/ui/badge";
 import { arcTestnet } from "@/components/web3-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
+import { toTransactionRecords, type WalletTransfer } from "@/lib/wallets/transaction-records";
 
 const ARC_CHAIN_ID = arcTestnet.id;
 
-interface SimpleTransaction {
-  hash: string;
-  from: string;
-  to: string;
-  toAddress?: string;
-  fromAddress?: string;
-  amount: string;
-  timestamp: string;
-  networkId: number;
-  networkName: string;
-  state: string;
-  transactionType: string;
-  id: string;
-}
-
 interface TransfersResponse {
-  transactions: SimpleTransaction[];
+  transactions: WalletTransfer[];
   pagination: {
     hasMore: boolean;
     pageAfter?: string;
@@ -74,6 +61,21 @@ interface Props {
   } | null;
 }
 
+/** The wallet's stored transactions, newest first, or null if they could not be read. */
+async function fetchTransactions(
+  supabase: SupabaseClient,
+  walletId: string
+): Promise<Transaction[] | null> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("*")
+    .eq("wallet_id", walletId)
+    .order("created_at", { ascending: false });
+
+  if (error) console.error("Error fetching transactions:", error);
+  return data;
+}
+
 async function syncTransactions(
   supabase: SupabaseClient,
   walletId: string,
@@ -96,7 +98,7 @@ async function syncTransactions(
       }
     );
 
-    let arcTransactions: SimpleTransaction[] = [];
+    let arcTransactions: WalletTransfer[] = [];
 
     if (arcResponse.ok) {
       const data: TransfersResponse = await arcResponse.json();
@@ -105,72 +107,28 @@ async function syncTransactions(
       console.error("Arc API response error:", await arcResponse.json());
     }
 
-    // Deduplicate by hash (Circle may return multiple transfer records per on-chain tx)
-    if (arcTransactions.length > 0) {
-      const seenHashes = new Set<string>();
-      const records = arcTransactions
-        .filter((tx) => {
-          if (seenHashes.has(tx.hash)) return false;
-          seenHashes.add(tx.hash);
-          return true;
-        })
-        .map((tx) => {
-          const toAddress = tx.to || tx.toAddress || "";
-          const fromAddress = tx.from || tx.fromAddress || "";
-          const isReceived = toAddress && circleWalletId
-            ? toAddress.toLowerCase() === circleWalletId.toLowerCase()
-            : false;
+    const records = toTransactionRecords(arcTransactions, {
+      walletId,
+      profileId,
+      networkId: ARC_CHAIN_ID,
+      networkName: "Arc Testnet",
+    });
 
-          return {
-            wallet_id: walletId,
-            profile_id: profileId,
-            circle_transaction_id: tx.hash,
-            transaction_type: isReceived ? "USDC_TRANSFER_IN" : "USDC_TRANSFER_OUT",
-            amount: parseFloat(tx.amount) || 0,
-            currency: "USDC",
-            status: tx.state || "COMPLETE",
-            created_at: tx.timestamp,
-            network_id: ARC_CHAIN_ID,
-            network_name: "Arc Testnet",
-            circle_contract_address: isReceived ? fromAddress : toAddress,
-          };
-        });
-
-      const { data: existing } = await supabase
+    // One row per wallet and transaction (a unique constraint), so syncs that overlap,
+    // e.g. from two tabs or a re-run effect, skip rows another sync already stored.
+    if (records.length > 0) {
+      const { error: insertError } = await supabase
         .from("transactions")
-        .select("circle_transaction_id")
-        .eq("wallet_id", walletId);
-
-      const existingIds = new Set(
-        existing?.map((t: { circle_transaction_id: string }) => t.circle_transaction_id) || []
-      );
-
-      const newRecords = records.filter(
-        (r) => !existingIds.has(r.circle_transaction_id)
-      );
-
-      if (newRecords.length > 0) {
-        const { error: insertError } = await supabase
-          .from("transactions")
-          .insert(newRecords);
-        if (insertError) {
-          console.error("Error inserting transactions:", insertError);
-        }
+        .upsert(records, {
+          onConflict: "wallet_id,circle_transaction_id",
+          ignoreDuplicates: true,
+        });
+      if (insertError) {
+        console.error("Error inserting transactions:", insertError);
       }
     }
 
-    const { data: allTransactions, error: fetchError } = await supabase
-      .from("transactions")
-      .select("*")
-      .eq("wallet_id", walletId)
-      .order("created_at", { ascending: false });
-
-    if (fetchError) {
-      console.error("Error fetching transactions:", fetchError);
-      return [];
-    }
-
-    return allTransactions || [];
+    return (await fetchTransactions(supabase, walletId)) ?? [];
   } catch (error) {
     console.error("Error in syncTransactions:", error);
     return [];
@@ -186,6 +144,8 @@ export const Transactions: FunctionComponent<Props> = (props) => {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // Counts syncs as they start, and holds how many are still running.
+  const syncsRef = useRef({ started: 0, running: 0 });
 
   const formattedData = useMemo(
     () =>
@@ -253,6 +213,8 @@ export const Transactions: FunctionComponent<Props> = (props) => {
   };
 
   const updateTransactions = async () => {
+    syncsRef.current.started++;
+    syncsRef.current.running++;
     try {
       setLoading(true);
       setRefreshing(true);
@@ -275,18 +237,34 @@ export const Transactions: FunctionComponent<Props> = (props) => {
       console.error("Failed to fetch transactions:", error);
       setError(error instanceof Error ? error.message : "Unknown error occurred");
     } finally {
+      syncsRef.current.running--;
       setLoading(false);
       setRefreshing(false);
     }
   };
 
+  // Shows the stored rows as they are now, without the sync with Circle or its loading
+  // state. A sync reads them too, so it wins over a reload that overlaps it.
+  const reloadTransactions = async (walletId: string, isCurrent: () => boolean) => {
+    const { started, running } = syncsRef.current;
+    if (running > 0) return false;
+
+    const transactions = await fetchTransactions(supabase, walletId);
+    if (!transactions || !isCurrent() || syncsRef.current.started !== started) return false;
+
+    setData(transactions);
+    return true;
+  };
+
   useEffect(() => {
-    if (!props.wallet?.id || !props.profile?.id) {
+    const walletId = props.wallet?.id;
+    if (!walletId || !props.profile?.id) {
       return;
     }
 
+    let current = true;
     const transactionSubscription = supabase
-      .channel("transactions")
+      .channel("transactions", CHANNEL_CONFIG)
       .on(
         "postgres_changes",
         {
@@ -296,12 +274,16 @@ export const Transactions: FunctionComponent<Props> = (props) => {
           filter: `profile_id=eq.${props.profile?.id}`,
         },
         () => updateTransactions()
-      )
-      .subscribe();
+      );
+    const stopReloads = subscribeOrPoll(transactionSubscription, () =>
+      reloadTransactions(walletId, () => current)
+    );
 
     updateTransactions();
 
     return () => {
+      current = false;
+      stopReloads();
       supabase.removeChannel(transactionSubscription);
     };
   }, [props.wallet?.id, props.profile?.id, props.wallet?.circle_wallet_id]);

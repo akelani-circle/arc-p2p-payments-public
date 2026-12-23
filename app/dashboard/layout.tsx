@@ -44,7 +44,7 @@ export default async function Layout({ children }: Props) {
     .single();
 
   if (!profile) {
-    return redirect("/sign-in");
+    return redirect("/onboarding");
   }
 
   const { data: wallets } = await supabase

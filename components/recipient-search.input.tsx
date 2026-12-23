@@ -20,6 +20,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, X, Wallet, UserX } from 'lucide-react';
+import { getSession } from '@/lib/auth/browser-session';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser-client';
 import { Button } from '@/components/ui/button';
 import {
@@ -103,15 +104,13 @@ export function RecipientSearchInput({
     const fetchRecentRecipients = async () => {
       try {
         const supabase = createSupabaseBrowserClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (!user) return;
+        const session = await getSession();
+        if (!session) return;
 
         const { data: profile } = await supabase
           .from('profiles')
           .select('id')
-          .eq('auth_user_id', user.id)
+          .eq('auth_user_id', session.userId)
           .single();
         if (!profile) return;
 
@@ -178,9 +177,7 @@ export function RecipientSearchInput({
 
       try {
         const supabase = createSupabaseBrowserClient();
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const session = await getSession();
 
         const { data: walletsWithProfiles, error } = await supabase
           .from('wallets')
@@ -198,7 +195,7 @@ export function RecipientSearchInput({
         const results: UserWallet[] = (walletsWithProfiles ?? [])
           .filter((w) => {
             const profile = w.profiles as unknown as SearchProfile | null;
-            if (!profile || profile.auth_user_id === user?.id) return false;
+            if (!profile || profile.auth_user_id === session?.userId) return false;
             return (
               (profile.name &&
                 profile.name.toLowerCase().includes(queryLower)) ||

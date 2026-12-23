@@ -19,7 +19,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { defineChain, parseGwei, type PublicClient } from 'viem';
+import { defineChain, type PublicClient } from 'viem';
 import { createPublicClient } from 'viem';
 import {
     type P256Credential,
@@ -36,6 +36,9 @@ import {
     toWebAuthnCredential,
     encodeTransfer,
 } from '@circle-fin/modular-wallets-core';
+import { watchSession } from '@/lib/auth/browser-session';
+import { getSendErrorMessage } from '@/lib/wallets/send-error';
+import { estimateUserOperationFees } from '@/lib/wallets/user-operation-fees';
 
 export const arcTestnet = defineChain({
     id: 5042002,
@@ -85,7 +88,8 @@ interface Web3ContextType {
     registerPasskey: (username: string) => Promise<unknown>;
     loginWithPasskey: () => Promise<unknown>;
     sendTransaction: (to: string, value: string) => Promise<string | null>;
-    sendUSDC: (to: string, amount: string) => Promise<string | null>;
+    /** Resolves with the transaction hash; rejects with a short, user-facing reason. */
+    sendUSDC: (to: string, amount: string) => Promise<string>;
     getUSDCBalance: () => Promise<string | null>;
     balance: TokenBalance;
     refreshBalances: () => Promise<void>;
@@ -111,7 +115,9 @@ const Web3Context = createContext<Web3ContextType>({
     registerPasskey: async () => { },
     loginWithPasskey: async () => { },
     sendTransaction: async () => null,
-    sendUSDC: async () => null,
+    sendUSDC: async () => {
+        throw new Error('Not initialized yet');
+    },
     getUSDCBalance: async () => null,
     balance: initialBalance,
     refreshBalances: async () => { },
@@ -129,9 +135,23 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
     const [error, setError] = useState<string | null>(null);
     const [credential, setCredential] = useState<P256Credential | null>(null);
     const [balance, setBalance] = useState<TokenBalance>(initialBalance);
+    // undefined until the server reports the session, null when signed out.
+    const [authUserId, setAuthUserId] = useState<string | null | undefined>(undefined);
+
+    // This provider lives in the root layout, so it outlives sign-in and sign-out. Follow the
+    // signed-in user, or the wallet stays whatever was loaded on the first page of the tab.
+    useEffect(() => watchSession((session) => setAuthUserId(session?.userId ?? null)), []);
 
     useEffect(() => {
-        if (typeof window === 'undefined') return;
+        if (typeof window === 'undefined' || authUserId === undefined) return;
+
+        // Drop the previous user's wallet, and ignore any of its loads still in flight.
+        let cancelled = false;
+        setAccount(emptyAccount);
+        setIsConnected(false);
+        setIsInitialized(false);
+        setCredential(null);
+        setBalance(initialBalance);
 
         const clientKey = process.env.NEXT_PUBLIC_CIRCLE_CLIENT_KEY as string;
         const clientUrl = process.env.NEXT_PUBLIC_CIRCLE_CLIENT_URL as string;
@@ -160,6 +180,8 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
 
                 const data = await response.json();
+
+                if (cancelled) return null;
 
                 if (data?.credential?.length > 0 && data.credential[0].passkey_credential) {
                     const parsedCredential = JSON.parse(data.credential[0].passkey_credential) as P256Credential;
@@ -200,33 +222,8 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                     chain: arcTestnet,
                     transport: modularTransport,
                     userOperation: {
-                        async estimateFeesPerGas({ account, bundlerClient, userOperation }) {
-                            const MIN_PRIORITY_FEE = parseGwei('1');
-                            const fees = await bundlerClient.request({
-                                // Pimlico-specific method, not in viem's bundler RPC schema
-                                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                                method: 'pimlico_getUserOperationGasPrice' as any,
-                            }).catch(() => null);
-
-                            if (fees) {
-                                const { fast } = fees as unknown as {
-                                    fast: { maxFeePerGas: string; maxPriorityFeePerGas: string };
-                                };
-                                return {
-                                    maxFeePerGas: BigInt(fast.maxFeePerGas),
-                                    maxPriorityFeePerGas: BigInt(fast.maxPriorityFeePerGas) < MIN_PRIORITY_FEE
-                                        ? MIN_PRIORITY_FEE
-                                        : BigInt(fast.maxPriorityFeePerGas),
-                                };
-                            }
-
-                            const block = await publicClient.getBlock();
-                            const baseFee = block.baseFeePerGas ?? parseGwei('48');
-                            return {
-                                maxFeePerGas: baseFee * BigInt(2) + MIN_PRIORITY_FEE,
-                                maxPriorityFeePerGas: MIN_PRIORITY_FEE,
-                            };
-                        },
+                        estimateFeesPerGas: ({ bundlerClient }) =>
+                            estimateUserOperationFees(bundlerClient),
                     },
                 });
 
@@ -248,12 +245,14 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 setError(null);
 
                 const accountData = await initializeChain(credentialData);
+                if (cancelled) return;
 
                 setAccount(accountData);
                 setIsConnected(!!accountData.address);
 
                 if (accountData.address) {
                     setTimeout(async () => {
+                        if (cancelled) return;
                         try {
                             await fetchBalances(accountData);
                         } catch (error) {
@@ -265,7 +264,7 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 console.error('Error initializing Web3:', error);
                 setError(error instanceof Error ? error.message : 'Failed to initialize Web3');
             } finally {
-                setIsInitialized(true);
+                if (!cancelled) setIsInitialized(true);
             }
         };
 
@@ -306,7 +305,7 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
             }
 
-            setBalance(newBalance);
+            if (!cancelled) setBalance(newBalance);
         };
 
         const registerPasskey = async (username: string) => {
@@ -398,10 +397,11 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
 
                 if (credentialData) {
                     await initializeWeb3(credentialData);
-                } else {
+                } else if (!cancelled) {
                     setIsInitialized(true);
                 }
             } catch (error) {
+                if (cancelled) return;
                 console.error('Error during initialization:', error);
                 setError(error instanceof Error ? error.message : 'Failed to initialize');
                 setIsInitialized(true);
@@ -409,7 +409,11 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
         };
 
         initializeFromDatabase();
-    }, []);
+
+        return () => {
+            cancelled = true;
+        };
+    }, [authUserId]);
 
     const [contextMethods, setContextMethods] = useState<{
         registerPasskey: (username: string) => Promise<unknown>;
@@ -470,10 +474,10 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     };
 
-    const sendUSDC = async (to: string, amount: string): Promise<string | null> => {
+    const sendUSDC = async (to: string, amount: string): Promise<string> => {
         if (!account.bundlerClient || !account.smartAccount) {
             setError('Account not initialized');
-            return null;
+            throw new Error('Account not initialized');
         }
 
         try {
@@ -501,8 +505,9 @@ export const Web3Provider: React.FC<{ children: React.ReactNode }> = ({ children
             return receipt.transactionHash;
         } catch (error) {
             console.error('Error sending USDC:', error);
-            setError(error instanceof Error ? error.message : 'Failed to send USDC');
-            return null;
+            const message = getSendErrorMessage(error, 'Failed to send USDC');
+            setError(message);
+            throw new Error(message, { cause: error });
         }
     };
 

@@ -16,16 +16,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { redirect } from "next/navigation";
-
-export function encodedRedirect(
-  type: "error" | "success",
-  path: string,
-  message: string
-) {
-  return redirect(`${path}?${type}=${encodeURIComponent(message)}`);
-}
-
 export function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
